@@ -32,6 +32,35 @@ def _render_header(subtitle: str) -> None:
     )
 
 
+def _render_footer() -> None:
+    st.markdown(
+        "<div class='studio-footer'>"
+        "<div><strong>Built by Abdulmalik Tajudeen</strong> • StudioFlow NG</div>"
+        "<div>"
+        "<a href='https://abdulmalik-ade.github.io' target='_blank'>Portfolio</a> • "
+        "<a href='https://github.com/abdulmalik-ade' target='_blank'>GitHub</a> • "
+        "<a href='mailto:abdulmaliktajudeen5@gmail.com'>abdulmaliktajudeen5@gmail.com</a>"
+        "</div>"
+        "</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def _unique_messages(messages: List[str]) -> List[str]:
+    seen = set()
+    ordered: List[str] = []
+    for msg in messages:
+        cleaned = (msg or "").strip()
+        if not cleaned:
+            continue
+        if "no face detected" in cleaned.lower():
+            continue
+        if cleaned not in seen:
+            seen.add(cleaned)
+            ordered.append(cleaned)
+    return ordered
+
+
 def _make_item_key(filename: str, data: bytes) -> str:
     digest = hashlib.sha1(data).hexdigest()[:10]
     safe_name = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in filename)[:24]
@@ -39,7 +68,6 @@ def _make_item_key(filename: str, data: bytes) -> str:
 
 
 def _collect_input_items() -> List[Tuple[str, str, bytes]]:
-    """Collect (item_key, filename, raw_bytes) for all uploaded and camera images."""
     items: List[Tuple[str, str, bytes]] = []
     seen_keys = set()
 
@@ -128,7 +156,7 @@ def _build_job_record(
 
 def render_studio_workspace(storage: EphemeralSessionStorage) -> None:
     _render_header(
-        "Passport, ID & Portrait Processing • AI Background Removal • Print Sheet Automation"
+        "Passport, ID & Portrait Studio • AI Background Removal • Print Sheet Automation"
     )
 
     if "batch_outputs" not in st.session_state:
@@ -148,7 +176,7 @@ def render_studio_workspace(storage: EphemeralSessionStorage) -> None:
     default_title = "Studio Portrait Job"
 
     if input_items:
-        st.markdown(f"**Uploaded / Captured in Batch:** `{len(input_items)}` image(s)")
+        st.caption(f"Batch images loaded: {len(input_items)}")
         key_to_entry = {k: (fname, raw) for k, fname, raw in input_items}
         item_keys = [k for k, _, _ in input_items]
 
@@ -158,7 +186,7 @@ def render_studio_workspace(storage: EphemeralSessionStorage) -> None:
             return f"{fname}{done_tag}"
 
         selected_key = st.selectbox(
-            "Select image to edit & process (each image keeps its own settings & output)",
+            "Select image to edit & process",
             options=item_keys,
             format_func=_format_item,
             key="active_batch_item_key",
@@ -173,16 +201,18 @@ def render_studio_workspace(storage: EphemeralSessionStorage) -> None:
         st.info(f"Reopened session job: **{active_job.title}** ({active_job.created_at})")
 
     if selected_bytes is None or selected_filename is None or selected_key is None:
-        st.info("Upload one or more customer portraits or capture a photo above to begin processing.")
+        st.info("Upload one or more customer portraits or capture a photo above to get started.")
+        _render_footer()
         return
 
     inspection = inspect_image_bytes(selected_bytes, filename=selected_filename)
     if not inspection.is_valid:
         st.error(inspection.error_message or "Invalid image file.")
+        _render_footer()
         return
 
-    for warn in inspection.warnings:
-        st.warning(warn)
+    for warn in _unique_messages(inspection.warnings):
+        st.caption(f"Note: {warn}")
 
     loaded = load_and_normalize_image(selected_bytes, filename=selected_filename, target_mode="RGB")
     source_img = loaded.image
@@ -190,173 +220,176 @@ def render_studio_workspace(storage: EphemeralSessionStorage) -> None:
     left_col, right_col = st.columns([1.05, 1.25], gap="large")
 
     with left_col:
-        st.markdown("#### 1. Photo Dimensions & Background")
-        preset_keys = list(PHOTO_PRESETS.keys()) + ["custom"]
-        default_preset_idx = (
-            preset_keys.index(active_job.preset_key)
-            if (active_job and active_job.preset_key in preset_keys)
-            else 0
-        )
-
-        selected_preset_key = st.selectbox(
-            "Photo Preset",
-            options=preset_keys,
-            index=default_preset_idx,
-            format_func=lambda k: (
-                PHOTO_PRESETS[k].label if k in PHOTO_PRESETS else "Custom Dimensions"
-            ),
-            key=f"preset_select_{selected_key}",
-        )
-
-        if selected_preset_key in PHOTO_PRESETS:
-            preset = PHOTO_PRESETS[selected_preset_key]
-            init_w, init_h, init_u = preset.width, preset.height, preset.unit
-            init_bg = preset.default_bg_hex
-            st.markdown(
-                f"<div class='preset-disclaimer'><strong>Note:</strong> {preset.verification_note}</div>",
-                unsafe_allow_html=True,
+        with st.container(border=True):
+            st.markdown("#### 1. Photo Dimensions & Background")
+            preset_keys = list(PHOTO_PRESETS.keys()) + ["custom"]
+            default_preset_idx = (
+                preset_keys.index(active_job.preset_key)
+                if (active_job and active_job.preset_key in preset_keys)
+                else 0
             )
-        else:
-            init_w = active_job.width if active_job else 35.0
-            init_h = active_job.height if active_job else 45.0
-            init_u = active_job.unit if active_job else "mm"
-            init_bg = active_job.background_hex if active_job else "#FFFFFF"
 
-        unit_options = ["mm", "cm", "in", "px"]
-        unit_val = st.selectbox(
-            "Unit",
-            options=unit_options,
-            index=unit_options.index(init_u) if init_u in unit_options else 0,
-            key=f"dim_unit_{selected_key}",
-        )
-        col_w, col_h, col_dpi = st.columns(3)
-        width_val = col_w.number_input(
-            "Width", min_value=1.0, max_value=5000.0, value=float(init_w), step=1.0, key=f"w_{selected_key}"
-        )
-        height_val = col_h.number_input(
-            "Height", min_value=1.0, max_value=5000.0, value=float(init_h), step=1.0, key=f"h_{selected_key}"
-        )
-        dpi_val = col_dpi.selectbox("DPI", options=[150, 300, 600], index=1, key=f"dpi_{selected_key}")
-
-        px_w, px_h = dimensions_to_pixels(width_val, height_val, unit=unit_val, dpi=int(dpi_val))
-        st.caption(f"Output canvas: **{px_w} × {px_h} px** at **{dpi_val} DPI**")
-
-        remove_bg = st.checkbox(
-            "Remove background automatically (AI Segmentation)",
-            value=active_job.remove_bg if active_job else True,
-            key=f"rem_bg_{selected_key}",
-        )
-        transparent_bg = st.checkbox(
-            "Transparent background (PNG output)",
-            value=active_job.transparent_bg if active_job else False,
-            disabled=not remove_bg,
-            key=f"trans_bg_{selected_key}",
-        )
-
-        swatch_names = [s.name for s in BACKGROUND_SWATCHES] + ["Custom Hex"]
-        chosen_swatch = st.selectbox(
-            "Background Color",
-            options=swatch_names,
-            index=0,
-            disabled=not remove_bg or transparent_bg,
-            key=f"bg_swatch_{selected_key}",
-        )
-        if chosen_swatch == "Custom Hex":
-            bg_hex = st.color_picker("Pick custom background color", value=init_bg, key=f"bg_hex_{selected_key}")
-        else:
-            matched = [s.hex_code for s in BACKGROUND_SWATCHES if s.name == chosen_swatch]
-            bg_hex = matched[0] if matched else "#FFFFFF"
-
-        st.markdown("#### 2. Natural Enhancement")
-        brightness = st.slider(
-            "Brightness", 0.70, 1.35, float(active_job.brightness if active_job else 1.0), 0.01, key=f"br_{selected_key}"
-        )
-        contrast = st.slider(
-            "Contrast", 0.70, 1.35, float(active_job.contrast if active_job else 1.0), 0.01, key=f"ct_{selected_key}"
-        )
-        sharpness = st.slider(
-            "Sharpness", 0.50, 2.00, float(active_job.sharpness if active_job else 1.05), 0.05, key=f"sh_{selected_key}"
-        )
-        saturation = st.slider(
-            "Color Saturation", 0.50, 1.50, float(active_job.saturation if active_job else 1.0), 0.02, key=f"sa_{selected_key}"
-        )
-        denoise = st.slider(
-            "Noise Reduction", 0, 8, int(active_job.denoise_strength if active_job else 0), 1, key=f"dn_{selected_key}"
-        )
-
-        st.markdown("#### 3. Print Sheet & Studio Branding")
-        sheet_mode = st.radio(
-            "Print Sheet Content",
-            options=["single_copies", "batch_sheet"],
-            index=0,
-            format_func=lambda m: (
-                "Copies of Selected Portrait"
-                if m == "single_copies"
-                else "Batch Sheet (Processed Batch Portraits)"
-            ),
-            key=f"sheet_mode_{selected_key}",
-        )
-
-        paper_keys = list(PAPER_PRESETS.keys()) + ["custom_sheet"]
-        paper_key = st.selectbox(
-            "Print Sheet Size",
-            options=paper_keys,
-            index=0,
-            format_func=lambda k: PAPER_PRESETS[k].label if k in PAPER_PRESETS else "Custom Sheet (Inches)",
-            key=f"paper_{selected_key}",
-        )
-        if paper_key == "custom_sheet":
-            c_sw, c_sh = st.columns(2)
-            custom_sheet_w = c_sw.number_input(
-                "Sheet Width (in)", min_value=2.0, max_value=24.0, value=4.0, step=0.5, key=f"csw_{selected_key}"
+            selected_preset_key = st.selectbox(
+                "Photo Preset",
+                options=preset_keys,
+                index=default_preset_idx,
+                format_func=lambda k: (
+                    PHOTO_PRESETS[k].label if k in PHOTO_PRESETS else "Custom Dimensions"
+                ),
+                key=f"preset_select_{selected_key}",
             )
-            custom_sheet_h = c_sh.number_input(
-                "Sheet Height (in)", min_value=2.0, max_value=36.0, value=6.0, step=0.5, key=f"csh_{selected_key}"
+
+            if selected_preset_key in PHOTO_PRESETS:
+                preset = PHOTO_PRESETS[selected_preset_key]
+                init_w, init_h, init_u = preset.width, preset.height, preset.unit
+                init_bg = preset.default_bg_hex
+                st.markdown(
+                    f"<div class='preset-disclaimer'><strong>Note:</strong> {preset.verification_note}</div>",
+                    unsafe_allow_html=True,
+                )
+            else:
+                init_w = active_job.width if active_job else 35.0
+                init_h = active_job.height if active_job else 45.0
+                init_u = active_job.unit if active_job else "mm"
+                init_bg = active_job.background_hex if active_job else "#FFFFFF"
+
+            unit_options = ["mm", "cm", "in", "px"]
+            unit_val = st.selectbox(
+                "Unit",
+                options=unit_options,
+                index=unit_options.index(init_u) if init_u in unit_options else 0,
+                key=f"dim_unit_{selected_key}",
             )
-        else:
-            custom_sheet_w, custom_sheet_h = 4.0, 6.0
-
-        c_m, c_s, c_c = st.columns(3)
-        margin_mm = c_m.number_input(
-            "Margin (mm)", min_value=0.0, max_value=50.0, value=5.0, step=1.0, key=f"margin_{selected_key}"
-        )
-        spacing_mm = c_s.number_input(
-            "Spacing (mm)", min_value=0.0, max_value=30.0, value=3.0, step=0.5, key=f"spacing_{selected_key}"
-        )
-        copies = c_c.number_input(
-            "Copies / Slots",
-            min_value=1,
-            max_value=60,
-            value=int(active_job.copies if active_job else 6),
-            step=1,
-            key=f"copies_{selected_key}",
-        )
-
-        fill_max = st.checkbox("Fill maximum copies on sheet", value=False, key=f"fillmax_{selected_key}")
-        draw_cut_guides = st.checkbox("Include cut guides", value=True, key=f"guides_{selected_key}")
-
-        studio_name = st.text_input("Studio Name (optional sheet footer)", value="", key=f"sname_{selected_key}")
-        footer_note = st.text_input("Footer Note (optional)", value="", key=f"fnote_{selected_key}")
-        enable_watermark = st.checkbox(
-            "Add proof watermark on sheet (optional)", value=False, key=f"wm_on_{selected_key}"
-        )
-        if enable_watermark:
-            wm_col1, wm_col2 = st.columns(2)
-            watermark_text = wm_col1.text_input("Watermark Text", value="PROOF", key=f"wm_txt_{selected_key}")
-            watermark_opacity = wm_col2.slider(
-                "Watermark Opacity", 10, 120, 35, 5, key=f"wm_op_{selected_key}"
+            col_w, col_h, col_dpi = st.columns(3)
+            width_val = col_w.number_input(
+                "Width", min_value=1.0, max_value=5000.0, value=float(init_w), step=1.0, key=f"w_{selected_key}"
             )
-        else:
-            watermark_text = ""
-            watermark_opacity = 0
+            height_val = col_h.number_input(
+                "Height", min_value=1.0, max_value=5000.0, value=float(init_h), step=1.0, key=f"h_{selected_key}"
+            )
+            dpi_val = col_dpi.selectbox("DPI", options=[150, 300, 600], index=1, key=f"dpi_{selected_key}")
 
-        job_title = st.text_input("Job Label", value=default_title, key=f"title_{selected_key}")
-        run_btn = st.button(
-            "Process Selected Image & Build Print Sheet",
-            type="primary",
-            use_container_width=True,
-            key=f"run_{selected_key}",
-        )
+            px_w, px_h = dimensions_to_pixels(width_val, height_val, unit=unit_val, dpi=int(dpi_val))
+            st.caption(f"Output canvas: **{px_w} × {px_h} px** at **{dpi_val} DPI**")
+
+            remove_bg = st.checkbox(
+                "Remove background automatically (AI Segmentation)",
+                value=active_job.remove_bg if active_job else True,
+                key=f"rem_bg_{selected_key}",
+            )
+            transparent_bg = st.checkbox(
+                "Transparent background (PNG output)",
+                value=active_job.transparent_bg if active_job else False,
+                disabled=not remove_bg,
+                key=f"trans_bg_{selected_key}",
+            )
+
+            swatch_names = [s.name for s in BACKGROUND_SWATCHES] + ["Custom Hex"]
+            chosen_swatch = st.selectbox(
+                "Background Color",
+                options=swatch_names,
+                index=0,
+                disabled=not remove_bg or transparent_bg,
+                key=f"bg_swatch_{selected_key}",
+            )
+            if chosen_swatch == "Custom Hex":
+                bg_hex = st.color_picker("Pick custom background color", value=init_bg, key=f"bg_hex_{selected_key}")
+            else:
+                matched = [s.hex_code for s in BACKGROUND_SWATCHES if s.name == chosen_swatch]
+                bg_hex = matched[0] if matched else "#FFFFFF"
+
+        with st.container(border=True):
+            st.markdown("#### 2. Natural Enhancement")
+            brightness = st.slider(
+                "Brightness", 0.70, 1.35, float(active_job.brightness if active_job else 1.0), 0.01, key=f"br_{selected_key}"
+            )
+            contrast = st.slider(
+                "Contrast", 0.70, 1.35, float(active_job.contrast if active_job else 1.0), 0.01, key=f"ct_{selected_key}"
+            )
+            sharpness = st.slider(
+                "Sharpness", 0.50, 2.00, float(active_job.sharpness if active_job else 1.05), 0.05, key=f"sh_{selected_key}"
+            )
+            saturation = st.slider(
+                "Color Saturation", 0.50, 1.50, float(active_job.saturation if active_job else 1.0), 0.02, key=f"sa_{selected_key}"
+            )
+            denoise = st.slider(
+                "Noise Reduction", 0, 8, int(active_job.denoise_strength if active_job else 0), 1, key=f"dn_{selected_key}"
+            )
+
+        with st.container(border=True):
+            st.markdown("#### 3. Print Sheet & Studio Branding")
+            sheet_mode = st.radio(
+                "Print Sheet Content",
+                options=["single_copies", "batch_sheet"],
+                index=0,
+                format_func=lambda m: (
+                    "Copies of Selected Portrait"
+                    if m == "single_copies"
+                    else "Batch Sheet (Processed Batch Portraits)"
+                ),
+                key=f"sheet_mode_{selected_key}",
+            )
+
+            paper_keys = list(PAPER_PRESETS.keys()) + ["custom_sheet"]
+            paper_key = st.selectbox(
+                "Print Sheet Size",
+                options=paper_keys,
+                index=0,
+                format_func=lambda k: PAPER_PRESETS[k].label if k in PAPER_PRESETS else "Custom Sheet (Inches)",
+                key=f"paper_{selected_key}",
+            )
+            if paper_key == "custom_sheet":
+                c_sw, c_sh = st.columns(2)
+                custom_sheet_w = c_sw.number_input(
+                    "Sheet Width (in)", min_value=2.0, max_value=24.0, value=4.0, step=0.5, key=f"csw_{selected_key}"
+                )
+                custom_sheet_h = c_sh.number_input(
+                    "Sheet Height (in)", min_value=2.0, max_value=36.0, value=6.0, step=0.5, key=f"csh_{selected_key}"
+                )
+            else:
+                custom_sheet_w, custom_sheet_h = 4.0, 6.0
+
+            c_m, c_s, c_c = st.columns(3)
+            margin_mm = c_m.number_input(
+                "Margin (mm)", min_value=0.0, max_value=50.0, value=5.0, step=1.0, key=f"margin_{selected_key}"
+            )
+            spacing_mm = c_s.number_input(
+                "Spacing (mm)", min_value=0.0, max_value=30.0, value=3.0, step=0.5, key=f"spacing_{selected_key}"
+            )
+            copies = c_c.number_input(
+                "Copies / Slots",
+                min_value=1,
+                max_value=60,
+                value=int(active_job.copies if active_job else 6),
+                step=1,
+                key=f"copies_{selected_key}",
+            )
+
+            fill_max = st.checkbox("Fill maximum copies on sheet", value=False, key=f"fillmax_{selected_key}")
+            draw_cut_guides = st.checkbox("Include cut guides", value=True, key=f"guides_{selected_key}")
+
+            studio_name = st.text_input("Studio Name (optional sheet footer)", value="", key=f"sname_{selected_key}")
+            footer_note = st.text_input("Footer Note (optional)", value="", key=f"fnote_{selected_key}")
+            enable_watermark = st.checkbox(
+                "Add proof watermark on sheet (optional)", value=False, key=f"wm_on_{selected_key}"
+            )
+            if enable_watermark:
+                wm_col1, wm_col2 = st.columns(2)
+                watermark_text = wm_col1.text_input("Watermark Text", value="PROOF", key=f"wm_txt_{selected_key}")
+                watermark_opacity = wm_col2.slider(
+                    "Watermark Opacity", 10, 120, 35, 5, key=f"wm_op_{selected_key}"
+                )
+            else:
+                watermark_text = ""
+                watermark_opacity = 0
+
+            job_title = st.text_input("Job Label", value=default_title, key=f"title_{selected_key}")
+            run_btn = st.button(
+                "Process Selected Image & Build Print Sheet",
+                type="primary",
+                use_container_width=True,
+                key=f"run_{selected_key}",
+            )
 
     current_output: Optional[Dict[str, Any]] = batch_outputs.get(selected_key)
 
@@ -420,7 +453,7 @@ def render_studio_workspace(storage: EphemeralSessionStorage) -> None:
             proc_png_bytes = image_to_bytes(proc_res.output_image, "PNG", dpi=int(dpi_val))
 
             job_id = active_job.job_id if active_job else uuid.uuid4().hex[:10]
-            all_warnings = list(proc_res.warnings) + list(sheet_res.warnings)
+            all_warnings = _unique_messages(list(proc_res.warnings) + list(sheet_res.warnings))
             record = _build_job_record(
                 job_id=job_id,
                 title=job_title.strip() or default_title,
@@ -468,83 +501,86 @@ def render_studio_workspace(storage: EphemeralSessionStorage) -> None:
             batch_outputs[selected_key] = current_output
 
     with right_col:
-        st.markdown(f"#### Live Preview & Exports — `{selected_filename}`")
-        prev_tab1, prev_tab2, prev_tab3 = st.tabs(
-            ["Original vs. Processed", "Face Framing Check", "Print Sheet"]
-        )
+        with st.container(border=True):
+            st.markdown(f"#### Live Preview & Exports — `{selected_filename}`")
+            prev_tab1, prev_tab2, prev_tab3 = st.tabs(
+                ["Original vs. Processed", "Face Framing Check", "Print Sheet"]
+            )
 
-        with prev_tab1:
-            c1, c2 = st.columns(2)
-            c1.image(source_img, caption=f"Original ({source_img.width}×{source_img.height} px)", use_container_width=True)
+            with prev_tab1:
+                c1, c2 = st.columns(2)
+                c1.image(source_img, caption=f"Original ({source_img.width}×{source_img.height} px)", use_container_width=True)
+                if current_output is not None:
+                    out_img = current_output["output_image"]
+                    c2.image(
+                        out_img,
+                        caption=f"Processed ({out_img.width}×{out_img.height} px)",
+                        use_container_width=True,
+                    )
+                else:
+                    c2.caption("Click 'Process Selected Image & Build Print Sheet' to generate this photo's output.")
+
+            with prev_tab2:
+                if current_output is not None:
+                    fa = current_output["face_analysis"]
+                    st.write(f"**Faces detected:** {fa.face_count}")
+                    st.write(f"**Framing guidance:** {fa.guidance}")
+                    for fw in _unique_messages(fa.warnings):
+                        st.caption(f"Note: {fw}")
+                else:
+                    st.caption("Face framing details appear here after processing the selected image.")
+
+            with prev_tab3:
+                if current_output is not None:
+                    st.write(
+                        f"**Placed slots:** {current_output['placed_count']} / {current_output['max_capacity']} max "
+                        f"({current_output['columns']} cols × {current_output['rows']} rows)"
+                    )
+                    st.image(current_output["sheet_image"], caption="Print Sheet Preview", use_container_width=True)
+                else:
+                    st.caption("Print sheet preview appears here after processing.")
+
             if current_output is not None:
-                out_img = current_output["output_image"]
-                c2.image(
-                    out_img,
-                    caption=f"Processed ({out_img.width}×{out_img.height} px)",
+                for w in _unique_messages(current_output.get("warnings", [])):
+                    st.caption(f"Note: {w}")
+
+                out_title = current_output.get("title", default_title)
+                st.markdown("#### Download Outputs")
+                d1, d2, d3, d4 = st.columns(4)
+                d1.download_button(
+                    "Single Photo (JPEG)",
+                    data=current_output["proc_jpeg"],
+                    file_name=f"{out_title}_photo.jpg",
+                    mime="image/jpeg",
                     use_container_width=True,
+                    key=f"dl_pj_{selected_key}",
                 )
-            else:
-                c2.caption("Click 'Process Selected Image & Build Print Sheet' to generate this photo's output.")
-
-        with prev_tab2:
-            if current_output is not None:
-                fa = current_output["face_analysis"]
-                st.write(f"**Detector:** {fa.detector_used} • **Faces detected:** {fa.face_count}")
-                st.write(f"**Framing guidance:** {fa.guidance}")
-                for fw in fa.warnings:
-                    st.warning(fw)
-            else:
-                st.caption("Face detection details appear here after processing the selected image.")
-
-        with prev_tab3:
-            if current_output is not None:
-                st.write(
-                    f"**Placed slots:** {current_output['placed_count']} / {current_output['max_capacity']} max "
-                    f"({current_output['columns']} cols × {current_output['rows']} rows)"
+                d2.download_button(
+                    "Single Photo (PNG)",
+                    data=current_output["proc_png"],
+                    file_name=f"{out_title}_photo.png",
+                    mime="image/png",
+                    use_container_width=True,
+                    key=f"dl_pp_{selected_key}",
                 )
-                st.image(current_output["sheet_image"], caption="Print Sheet Preview", use_container_width=True)
-            else:
-                st.caption("Print sheet preview appears here after processing.")
+                d3.download_button(
+                    "Print Sheet (JPEG)",
+                    data=current_output["sheet_jpeg"],
+                    file_name=f"{out_title}_sheet.jpg",
+                    mime="image/jpeg",
+                    use_container_width=True,
+                    key=f"dl_sj_{selected_key}",
+                )
+                d4.download_button(
+                    "Print Sheet (PDF)",
+                    data=current_output["sheet_pdf"],
+                    file_name=f"{out_title}_sheet.pdf",
+                    mime="application/pdf",
+                    use_container_width=True,
+                    key=f"dl_sp_{selected_key}",
+                )
 
-        if current_output is not None:
-            for w in current_output.get("warnings", []):
-                st.warning(w)
-
-            out_title = current_output.get("title", default_title)
-            st.markdown("#### Download Outputs")
-            d1, d2, d3, d4 = st.columns(4)
-            d1.download_button(
-                "Single Photo (JPEG)",
-                data=current_output["proc_jpeg"],
-                file_name=f"{out_title}_photo.jpg",
-                mime="image/jpeg",
-                use_container_width=True,
-                key=f"dl_pj_{selected_key}",
-            )
-            d2.download_button(
-                "Single Photo (PNG)",
-                data=current_output["proc_png"],
-                file_name=f"{out_title}_photo.png",
-                mime="image/png",
-                use_container_width=True,
-                key=f"dl_pp_{selected_key}",
-            )
-            d3.download_button(
-                "Print Sheet (JPEG)",
-                data=current_output["sheet_jpeg"],
-                file_name=f"{out_title}_sheet.jpg",
-                mime="image/jpeg",
-                use_container_width=True,
-                key=f"dl_sj_{selected_key}",
-            )
-            d4.download_button(
-                "Print Sheet (PDF)",
-                data=current_output["sheet_pdf"],
-                file_name=f"{out_title}_sheet.pdf",
-                mime="application/pdf",
-                use_container_width=True,
-                key=f"dl_sp_{selected_key}",
-            )
+    _render_footer()
 
 
 def render_job_queue_view(storage: EphemeralSessionStorage) -> None:
@@ -553,6 +589,7 @@ def render_job_queue_view(storage: EphemeralSessionStorage) -> None:
     jobs = storage.list_jobs()
     if not jobs:
         st.info("No processing jobs in the current session yet. Switch to **Portrait & Print Studio** to start.")
+        _render_footer()
         return
 
     for job in jobs:
@@ -579,7 +616,7 @@ def render_job_queue_view(storage: EphemeralSessionStorage) -> None:
             with col_actions:
                 if st.button("Reopen in Studio", key=f"reopen_{job.job_id}", use_container_width=True):
                     st.session_state["active_job_id"] = job.job_id
-                    st.session_state["studio_active_view"] = "Portrait & Print Studio"
+                    st.session_state["_pending_nav_view"] = "Portrait & Print Studio"
                     st.rerun()
                 if job.sheet_pdf:
                     st.download_button(
@@ -595,3 +632,5 @@ def render_job_queue_view(storage: EphemeralSessionStorage) -> None:
                     if st.session_state.get("active_job_id") == job.job_id:
                         st.session_state.pop("active_job_id", None)
                     st.rerun()
+
+    _render_footer()
