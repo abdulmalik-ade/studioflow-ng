@@ -1,0 +1,56 @@
+/* StudioFlow NG Commercial SaaS Styling */
+.main .block-container {
+    padding-top: 1.5rem;
+    padding-bottom: 2.5rem;
+    max-width: 1320px;
+}
+
+.studio-header-card {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-left: 4px solid #0F766E;
+    border-radius: 10px;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1.1rem;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.studio-header-title {
+    font-size: 1.45rem;
+    font-weight: 700;
+    color: #0F172A;
+    margin: 0 0 0.2rem 0;
+}
+
+.studio-header-sub {
+    font-size: 0.9rem;
+    color: #475569;
+    margin: 0;
+}
+
+.studio-panel {
+    background: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+    padding: 1rem 1.15rem;
+    margin-bottom: 1rem;
+}
+
+.preset-disclaimer {
+    background: #FFFBEB;
+    border: 1px solid #FDE68A;
+    color: #92400E;
+    border-radius: 8px;
+    padding: 0.65rem 0.85rem;
+    font-size: 0.84rem;
+    margin-top: 0.4rem;
+}
+
+.privacy-badge {
+    background: #F0FDFA;
+    border: 1px solid #99F6E4;
+    color: #115E59;
+    border-radius: 8px;
+    padding: 0.65rem 0.8rem;
+    font-size: 0.82rem;
+}
