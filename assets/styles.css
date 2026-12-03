@@ -1,56 +1,60 @@
-/* StudioFlow NG Commercial SaaS Styling */
-.main .block-container {
+.block-container {
     padding-top: 1.5rem;
-    padding-bottom: 2.5rem;
-    max-width: 1320px;
+    padding-bottom: 3rem;
+    max-width: 1360px;
 }
 
 .studio-header-card {
-    background: #FFFFFF;
-    border: 1px solid #E2E8F0;
-    border-left: 4px solid #0F766E;
-    border-radius: 10px;
-    padding: 1rem 1.25rem;
+    background: linear-gradient(135deg, #0f766e 0%, #115e59 100%);
+    color: #ffffff;
+    padding: 1.15rem 1.4rem;
+    border-radius: 14px;
     margin-bottom: 1.1rem;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    box-shadow: 0 6px 18px rgba(15, 118, 110, 0.14);
 }
 
 .studio-header-title {
-    font-size: 1.45rem;
+    font-size: 1.55rem;
     font-weight: 700;
-    color: #0F172A;
-    margin: 0 0 0.2rem 0;
+    letter-spacing: -0.01em;
+    margin-bottom: 0.2rem;
 }
 
 .studio-header-sub {
-    font-size: 0.9rem;
-    color: #475569;
-    margin: 0;
-}
-
-.studio-panel {
-    background: #FFFFFF;
-    border: 1px solid #E2E8F0;
-    border-radius: 10px;
-    padding: 1rem 1.15rem;
-    margin-bottom: 1rem;
+    font-size: 0.92rem;
+    opacity: 0.92;
 }
 
 .preset-disclaimer {
-    background: #FFFBEB;
-    border: 1px solid #FDE68A;
-    color: #92400E;
-    border-radius: 8px;
+    background-color: #f0fdfa;
+    border-left: 4px solid #0f766e;
+    color: #134e4a;
     padding: 0.65rem 0.85rem;
-    font-size: 0.84rem;
-    margin-top: 0.4rem;
+    border-radius: 8px;
+    font-size: 0.86rem;
+    margin: 0.45rem 0 0.85rem 0;
 }
 
-.privacy-badge {
-    background: #F0FDFA;
-    border: 1px solid #99F6E4;
-    color: #115E59;
-    border-radius: 8px;
-    padding: 0.65rem 0.8rem;
-    font-size: 0.82rem;
+.studio-footer {
+    margin-top: 2.5rem;
+    padding: 1rem 1.25rem;
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    color: #334155;
+    font-size: 0.88rem;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.studio-footer a {
+    color: #0f766e;
+    text-decoration: none;
+    font-weight: 600;
+}
+
+.studio-footer a:hover {
+    text-decoration: underline;
 }
