@@ -1,6 +1,6 @@
 streamlit>=1.38.0
 pillow>=10.3.0
-numpy>=1.26.0
+numpy>=1.26.0,<2.0.0
 opencv-python-headless>=4.9.0
 mediapipe>=0.10.14
 rembg>=2.0.57
