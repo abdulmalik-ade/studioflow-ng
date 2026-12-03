@@ -17,6 +17,9 @@ def render_sidebar(storage: EphemeralSessionStorage) -> str:
         st.markdown(f"### 📸 {SETTINGS.app_name}")
         st.caption(SETTINGS.app_tagline)
 
+        if "_pending_nav_view" in st.session_state:
+            st.session_state["studio_active_view"] = st.session_state.pop("_pending_nav_view")
+
         active_view = st.radio(
             "Workspace View",
             options=["Portrait & Print Studio", "Session Job Queue"],
@@ -27,7 +30,8 @@ def render_sidebar(storage: EphemeralSessionStorage) -> str:
         st.divider()
         jobs = storage.list_jobs()
         st.metric("Session Jobs", len(jobs))
-        st.metric("Default Resolution", f"{SETTINGS.default_dpi} DPI")
+        st.metric("Print Standard", f"{SETTINGS.default_dpi} DPI")
+        st.caption("Adjust output DPI (150 / 300 / 600) in Step 1.")
 
         st.divider()
         st.markdown(
@@ -42,6 +46,7 @@ def render_sidebar(storage: EphemeralSessionStorage) -> str:
         if st.button("Clear Session & Temp Files", use_container_width=True, key="sidebar_clear_btn"):
             storage.clear_current_session()
             st.session_state.pop("active_job_id", None)
+            st.session_state.pop("batch_outputs", None)
             st.rerun()
 
     return active_view
