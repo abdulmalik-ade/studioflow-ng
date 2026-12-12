@@ -13,7 +13,7 @@ def inject_custom_css(css_path: Path) -> None:
 
 
 def render_sidebar(storage: EphemeralSessionStorage) -> str:
-    """Render the studio navigation sidebar and return the active view name."""
+    """Render clean studio navigation and return the selected page view."""
     with st.sidebar:
         st.markdown(f"### 📸 {SETTINGS.app_name}")
         st.caption(SETTINGS.app_tagline)
@@ -22,28 +22,18 @@ def render_sidebar(storage: EphemeralSessionStorage) -> str:
             st.session_state["studio_active_view"] = st.session_state.pop("_pending_nav_view")
 
         active_view = st.radio(
-            "Workspace View",
-            options=["Portrait & Print Studio", "Session Job Queue"],
+            "Navigation",
+            options=[
+                "Portrait & Print Studio",
+                "Session Job Queue",
+                "Revenue & Stripe Orders",
+            ],
             index=0,
             key="studio_active_view",
         )
 
         st.divider()
-        jobs = storage.list_jobs()
-        paid_jobs = st.session_state.get("stripe_paid_jobs", {})
-        total_revenue = sum(item.get("amount_usd", 0.0) for item in paid_jobs.values())
-
-        col_a, col_b = st.columns(2)
-        col_a.metric("Session Jobs", len(jobs))
-        col_b.metric("Paid Orders", len(paid_jobs))
-        st.metric("Stripe Revenue", f"${total_revenue:,.2f}")
         st.caption(f"💳 {get_stripe_mode_label()}")
-
-        st.divider()
-        st.metric("Print Standard", f"{SETTINGS.default_dpi} DPI")
-        st.caption("Adjust output DPI (150 / 300 / 600) in Step 1.")
-
-        st.divider()
         st.markdown(
             "<div class='privacy-badge'>"
             "<strong>Privacy Mode: Ephemeral Session</strong><br/>"
