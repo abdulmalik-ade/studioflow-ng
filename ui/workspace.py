@@ -910,20 +910,25 @@ def render_revenue_view(storage: EphemeralSessionStorage) -> None:
     st.markdown("#### Verified Stripe Transaction Ledger")
     if not orders:
         st.info("No completed Stripe orders yet. Process a portrait in **Portrait & Print Studio** and complete Stripe Checkout to see live revenue here.")
-    else:
-        rows = [
-            {
-                "Timestamp": o.get("paid_at", ""),
-                "Job Title": o.get("job_title", ""),
-                "Package": o.get("package", ""),
-                "Amount": _format_money(float(o.get("amount", 0.0)), o.get("symbol", "₦")),
-                "Currency": o.get("currency", "NGN"),
-                "Stripe Session ID": o.get("session_id", ""),
-                "Status": "Paid",
-            }
-            for o in orders
-        ]
-        st.dataframe(rows, use_container_width=True, hide_index=True)
+        else:
+        header = "| Timestamp | Job Title | Package | Amount | Currency | Stripe Session ID | Status |\n"
+        sep = "| --- | --- | --- | --- | --- | --- | --- |\n"
+        body_lines = []
+        for o in orders:
+            amt = _format_money(float(o.get("amount", 0.0)), o.get("symbol", "₦"))
+            sid = str(o.get("session_id", ""))
+            short_sid = f"`{sid[:24]}...`" if len(sid) > 24 else f"`{sid}`"
+            body_lines.append(
+                f"| {o.get('paid_at', '')} "
+                f"| {o.get('job_title', '')} "
+                f"| {o.get('package', '')} "
+                f"| **{amt}** "
+                f"| {o.get('currency', 'NGN')} "
+                f"| {short_sid} "
+                f"| ✅ Paid |"
+            )
+        st.markdown(header + sep + "\n".join(body_lines))
+
 
     st.divider()
     st.caption(f"Payment Infrastructure: **{get_stripe_mode_label()}**")
