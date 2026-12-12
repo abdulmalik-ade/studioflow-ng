@@ -20,6 +20,19 @@ from services.storage_manager import (
     StudioJobRecord,
     make_timestamp_label,
 )
+from services.stripe_service import (
+    create_job_checkout_session,
+    get_stripe_mode_label,
+    is_stripe_configured,
+    verify_checkout_session,
+)
+
+
+STRIPE_PACKAGES = {
+    "Passport / ID Pack ($5.00)": 5.00,
+    "Full Portrait + 4x6 Print Sheet ($10.00)": 10.00,
+    "Studio Batch Sheet Pack ($15.00)": 15.00,
+}
 
 
 def _render_header(subtitle: str) -> None:
@@ -35,7 +48,7 @@ def _render_header(subtitle: str) -> None:
 def _render_footer() -> None:
     st.markdown(
         "<div class='studio-footer'>"
-        "<div><strong>Built by Abdulmalik Tajudeen</strong> • StudioFlow NG</div>"
+        "<div><strong>Built by Abdulmalik Tajudeen</strong> • StudioFlow NG • Powered by Stripe Checkout</div>"
         "<div>"
         "<a href='https://abdulmalik-ade.github.io' target='_blank'>Portfolio</a> • "
         "<a href='https://github.com/abdulmalik-ade' target='_blank'>GitHub</a> • "
@@ -51,9 +64,7 @@ def _unique_messages(messages: List[str]) -> List[str]:
     ordered: List[str] = []
     for msg in messages:
         cleaned = (msg or "").strip()
-        if not cleaned:
-            continue
-        if "no face detected" in cleaned.lower():
+        if not cleaned or "no face detected" in cleaned.lower():
             continue
         if cleaned not in seen:
             seen.add(cleaned)
@@ -65,6 +76,30 @@ def _make_item_key(filename: str, data: bytes) -> str:
     digest = hashlib.sha1(data).hexdigest()[:10]
     safe_name = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in filename)[:24]
     return f"{safe_name}_{digest}"
+
+
+def _handle_stripe_return() -> None:
+    """Check URL query parameters when a user returns from Stripe Checkout."""
+    if "stripe_paid_jobs" not in st.session_state:
+        st.session_state["stripe_paid_jobs"] = {}
+
+    status = st.query_params.get("stripe_status")
+    job_key = st.query_params.get("job_key")
+    session_id = st.query_params.get("session_id")
+
+    if status == "success" and job_key and session_id:
+        if verify_checkout_session(str(session_id)):
+            pending = st.session_state.get("stripe_pending_sessions", {}).get(job_key, {})
+            st.session_state["stripe_paid_jobs"][job_key] = {
+                "session_id": str(session_id),
+                "amount_usd": pending.get("amount_usd", 5.00),
+                "package": pending.get("package", "Passport / ID Pack"),
+            }
+            st.success("Stripe payment verified! High-resolution 300 DPI downloads are now unlocked.")
+            st.query_params.clear()
+    elif status == "cancelled":
+        st.info("Stripe Checkout was cancelled. You can restart payment anytime.")
+        st.query_params.clear()
 
 
 def _collect_input_items() -> List[Tuple[str, str, bytes]]:
@@ -156,12 +191,19 @@ def _build_job_record(
 
 def render_studio_workspace(storage: EphemeralSessionStorage) -> None:
     _render_header(
-        "Passport, ID & Portrait Studio • AI Background Removal • Print Sheet Automation"
+        "AI Portrait & Print Studio • Automated Print Sheets • Instant Stripe Checkout Paywall"
     )
+    _handle_stripe_return()
 
     if "batch_outputs" not in st.session_state:
         st.session_state["batch_outputs"] = {}
+    if "stripe_paid_jobs" not in st.session_state:
+        st.session_state["stripe_paid_jobs"] = {}
+    if "stripe_pending_sessions" not in st.session_state:
+        st.session_state["stripe_pending_sessions"] = {}
+
     batch_outputs: Dict[str, Dict[str, Any]] = st.session_state["batch_outputs"]
+    paid_jobs: Dict[str, Dict[str, Any]] = st.session_state["stripe_paid_jobs"]
 
     active_job: Optional[StudioJobRecord] = None
     active_job_id = st.session_state.get("active_job_id")
@@ -182,8 +224,13 @@ def render_studio_workspace(storage: EphemeralSessionStorage) -> None:
 
         def _format_item(k: str) -> str:
             fname, _ = key_to_entry[k]
-            done_tag = " [Processed]" if k in batch_outputs else ""
-            return f"{fname}{done_tag}"
+            tags = []
+            if k in batch_outputs:
+                tags.append("Processed")
+            if k in paid_jobs:
+                tags.append("Paid")
+            suffix = f" [{' • '.join(tags)}]" if tags else ""
+            return f"{fname}{suffix}"
 
         selected_key = st.selectbox(
             "Select image to edit & process",
@@ -317,7 +364,7 @@ def render_studio_workspace(storage: EphemeralSessionStorage) -> None:
             )
 
         with st.container(border=True):
-            st.markdown("#### 3. Print Sheet & Studio Branding")
+            st.markdown("#### 3. Print Sheet & Studio Billing")
             sheet_mode = st.radio(
                 "Print Sheet Content",
                 options=["single_copies", "batch_sheet"],
@@ -544,41 +591,112 @@ def render_studio_workspace(storage: EphemeralSessionStorage) -> None:
                 for w in _unique_messages(current_output.get("warnings", [])):
                     st.caption(f"Note: {w}")
 
+                st.divider()
+                st.markdown("#### 💳 Stripe Client Checkout & Delivery")
+                require_payment = st.toggle(
+                    "Require Stripe payment before unlocking 300 DPI downloads (Client Paywall Mode)",
+                    value=True,
+                    key=f"paywall_{selected_key}",
+                )
+
+                is_paid = selected_key in paid_jobs
                 out_title = current_output.get("title", default_title)
-                st.markdown("#### Download Outputs")
-                d1, d2, d3, d4 = st.columns(4)
-                d1.download_button(
-                    "Single Photo (JPEG)",
-                    data=current_output["proc_jpeg"],
-                    file_name=f"{out_title}_photo.jpg",
-                    mime="image/jpeg",
-                    use_container_width=True,
-                    key=f"dl_pj_{selected_key}",
-                )
-                d2.download_button(
-                    "Single Photo (PNG)",
-                    data=current_output["proc_png"],
-                    file_name=f"{out_title}_photo.png",
-                    mime="image/png",
-                    use_container_width=True,
-                    key=f"dl_pp_{selected_key}",
-                )
-                d3.download_button(
-                    "Print Sheet (JPEG)",
-                    data=current_output["sheet_jpeg"],
-                    file_name=f"{out_title}_sheet.jpg",
-                    mime="image/jpeg",
-                    use_container_width=True,
-                    key=f"dl_sj_{selected_key}",
-                )
-                d4.download_button(
-                    "Print Sheet (PDF)",
-                    data=current_output["sheet_pdf"],
-                    file_name=f"{out_title}_sheet.pdf",
-                    mime="application/pdf",
-                    use_container_width=True,
-                    key=f"dl_sp_{selected_key}",
-                )
+
+                if require_payment and not is_paid:
+                    pkg_col, btn_col = st.columns([1.4, 1.0])
+                    chosen_pkg = pkg_col.selectbox(
+                        "Select Client Package",
+                        options=list(STRIPE_PACKAGES.keys()),
+                        key=f"stripe_pkg_{selected_key}",
+                    )
+                    pkg_price = STRIPE_PACKAGES[chosen_pkg]
+
+                    if btn_col.button(
+                        f"Pay ${pkg_price:.2f} via Stripe",
+                        type="primary",
+                        use_container_width=True,
+                        key=f"stripe_btn_{selected_key}",
+                    ):
+                        checkout = create_job_checkout_session(
+                            job_key=selected_key,
+                            job_title=out_title,
+                            package_name=chosen_pkg,
+                            amount_usd=pkg_price,
+                        )
+                        if not checkout.ok:
+                            st.error(checkout.error_message or "Could not create Stripe Checkout session.")
+                        elif checkout.mode == "stripe_test" and checkout.checkout_url:
+                            st.session_state["stripe_pending_sessions"][selected_key] = {
+                                "session_id": checkout.session_id,
+                                "amount_usd": pkg_price,
+                                "package": chosen_pkg,
+                            }
+                            st.success("Stripe Checkout session created! Click below to complete payment:")
+                            st.link_button(
+                                "Proceed to Hosted Stripe Checkout ↗",
+                                url=checkout.checkout_url,
+                                type="primary",
+                                use_container_width=True,
+                            )
+                        else:
+                            # Sandbox pitch mode: complete payment immediately for smooth live demos
+                            st.session_state["stripe_paid_jobs"][selected_key] = {
+                                "session_id": checkout.session_id,
+                                "amount_usd": pkg_price,
+                                "package": chosen_pkg,
+                            }
+                            st.rerun()
+
+                    st.caption(
+                        f"Status: **Awaiting Payment** • Engine: `{get_stripe_mode_label()}`"
+                        + (
+                            ""
+                            if is_stripe_configured()
+                            else " (Add `STRIPE_SECRET_KEY` in Streamlit Secrets to launch live Stripe Test Checkout)"
+                        )
+                    )
+                else:
+                    if is_paid:
+                        receipt = paid_jobs[selected_key]
+                        st.success(
+                            f"✅ Paid via Stripe (`${receipt['amount_usd']:.2f}` • {receipt['package']}) "
+                            f"— Ref: `{receipt['session_id']}`"
+                        )
+
+                    st.markdown("#### Download Unlocked 300 DPI Outputs")
+                    d1, d2, d3, d4 = st.columns(4)
+                    d1.download_button(
+                        "Single Photo (JPEG)",
+                        data=current_output["proc_jpeg"],
+                        file_name=f"{out_title}_photo.jpg",
+                        mime="image/jpeg",
+                        use_container_width=True,
+                        key=f"dl_pj_{selected_key}",
+                    )
+                    d2.download_button(
+                        "Single Photo (PNG)",
+                        data=current_output["proc_png"],
+                        file_name=f"{out_title}_photo.png",
+                        mime="image/png",
+                        use_container_width=True,
+                        key=f"dl_pp_{selected_key}",
+                    )
+                    d3.download_button(
+                        "Print Sheet (JPEG)",
+                        data=current_output["sheet_jpeg"],
+                        file_name=f"{out_title}_sheet.jpg",
+                        mime="image/jpeg",
+                        use_container_width=True,
+                        key=f"dl_sj_{selected_key}",
+                    )
+                    d4.download_button(
+                        "Print Sheet (PDF)",
+                        data=current_output["sheet_pdf"],
+                        file_name=f"{out_title}_sheet.pdf",
+                        mime="application/pdf",
+                        use_container_width=True,
+                        key=f"dl_sp_{selected_key}",
+                    )
 
     _render_footer()
 
