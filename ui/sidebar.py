@@ -3,6 +3,7 @@ import streamlit as st
 
 from config.settings import SETTINGS
 from services.storage_manager import EphemeralSessionStorage
+from services.stripe_service import get_stripe_mode_label
 
 
 def inject_custom_css(css_path: Path) -> None:
@@ -29,7 +30,16 @@ def render_sidebar(storage: EphemeralSessionStorage) -> str:
 
         st.divider()
         jobs = storage.list_jobs()
-        st.metric("Session Jobs", len(jobs))
+        paid_jobs = st.session_state.get("stripe_paid_jobs", {})
+        total_revenue = sum(item.get("amount_usd", 0.0) for item in paid_jobs.values())
+
+        col_a, col_b = st.columns(2)
+        col_a.metric("Session Jobs", len(jobs))
+        col_b.metric("Paid Orders", len(paid_jobs))
+        st.metric("Stripe Revenue", f"${total_revenue:,.2f}")
+        st.caption(f"💳 {get_stripe_mode_label()}")
+
+        st.divider()
         st.metric("Print Standard", f"{SETTINGS.default_dpi} DPI")
         st.caption("Adjust output DPI (150 / 300 / 600) in Step 1.")
 
@@ -47,6 +57,8 @@ def render_sidebar(storage: EphemeralSessionStorage) -> str:
             storage.clear_current_session()
             st.session_state.pop("active_job_id", None)
             st.session_state.pop("batch_outputs", None)
+            st.session_state.pop("stripe_paid_jobs", None)
+            st.session_state.pop("stripe_pending_sessions", None)
             st.rerun()
 
     return active_view
