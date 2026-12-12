@@ -720,7 +720,6 @@ def render_studio_workspace(storage: EphemeralSessionStorage) -> None:
                                 paid_jobs[f"job_{job_id_ref}"] = receipt_data
                             st.rerun()
 
-                    # Show checkout link + instant verification button when a live Stripe session is active
                     pending = pending_sessions.get(selected_key)
                     if pending and pending.get("checkout_url"):
                         st.success("Stripe Checkout session created! Step 1: Complete payment in Stripe. Step 2: Click Verify below.")
@@ -868,7 +867,6 @@ def render_revenue_view(storage: EphemeralSessionStorage) -> None:
     _render_header("Revenue & Stripe Orders • Live Studio Earnings & Verified Transactions")
     _init_stripe_state()
 
-    # Deduplicate orders by Stripe session_id
     unique_orders: Dict[str, Dict[str, Any]] = {}
     for entry in st.session_state["stripe_paid_jobs"].values():
         sid = entry.get("session_id")
@@ -880,7 +878,6 @@ def render_revenue_view(storage: EphemeralSessionStorage) -> None:
     paid_count = len(orders)
     conversion = (paid_count / total_jobs * 100.0) if total_jobs > 0 else 0.0
 
-    # Aggregate revenue per currency
     totals_by_curr: Dict[str, Tuple[str, float]] = {}
     for order in orders:
         curr = order.get("currency", "NGN")
@@ -911,27 +908,27 @@ def render_revenue_view(storage: EphemeralSessionStorage) -> None:
     if not orders:
         st.info("No completed Stripe orders yet. Process a portrait in **Portrait & Print Studio** and complete Stripe Checkout to see live revenue here.")
     else:
-     header = "| Timestamp | Job Title | Package | Amount | Currency | Stripe Session ID | Status |\n"
-     sep = "| --- | --- | --- | --- | --- | --- | --- |\n"
-     body_lines = []
-     for o in orders:
-         amt = _format_money(float(o.get("amount", 0.0)), o.get("symbol", "₦"))
-         sid = str(o.get("session_id", ""))
-         short_sid = f"`{sid[:24]}...`" if len(sid) > 24 else f"`{sid}`"
-         body_lines.append(
-             f"| {o.get('paid_at', '')} "
-              f"| {o.get('job_title', '')} "
-              f"| {o.get('package', '')} "
-              f"| **{amt}** "
-              f"| {o.get('currency', 'NGN')} "
-              f"| {short_sid} "
-              f"| ✅ Paid |"
-          )
-    st.markdown(header + sep + "\n".join(body_lines))
-
+        header = "| Timestamp | Job Title | Package | Amount | Currency | Stripe Session ID | Status |\n"
+        sep = "| --- | --- | --- | --- | --- | --- | --- |\n"
+        body_lines = []
+        for o in orders:
+            amt = _format_money(float(o.get("amount", 0.0)), o.get("symbol", "₦"))
+            sid = str(o.get("session_id", ""))
+            short_sid = f"`{sid[:24]}...`" if len(sid) > 24 else f"`{sid}`"
+            body_lines.append(
+                f"| {o.get('paid_at', '')} "
+                f"| {o.get('job_title', '')} "
+                f"| {o.get('package', '')} "
+                f"| **{amt}** "
+                f"| {o.get('currency', 'NGN')} "
+                f"| {short_sid} "
+                f"| ✅ Paid |"
+            )
+        st.markdown(header + sep + "\n".join(body_lines))
 
     st.divider()
     st.caption(f"Payment Infrastructure: **{get_stripe_mode_label()}**")
     st.link_button("Open Stripe Dashboard ↗", url="https://dashboard.stripe.com/test/payments")
 
     _render_footer()
+
