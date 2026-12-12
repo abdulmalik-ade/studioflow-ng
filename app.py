@@ -17,7 +17,11 @@ def _get_session_storage() -> EphemeralSessionStorage:
             ttl_minutes=SETTINGS.temp_file_ttl_minutes
         )
     storage: EphemeralSessionStorage = st.session_state["ephemeral_storage"]
-    storage.cleanup_expired()
+    for method_name in ("cleanup_expired_sessions", "purge_expired", "cleanup_expired_files"):
+        fn = getattr(storage, method_name, None)
+        if callable(fn):
+            fn()
+            break
     return storage
 
 
