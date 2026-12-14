@@ -6,7 +6,6 @@ from services.storage_manager import EphemeralSessionStorage
 from ui.sidebar import inject_custom_css, render_sidebar
 from ui.workspace import (
     render_job_queue_view,
-    render_revenue_view,
     render_studio_workspace,
 )
 
@@ -38,10 +37,8 @@ def main() -> None:
 
     if active_view == "Portrait & Print Studio":
         render_studio_workspace(storage)
-    elif active_view == "Session Job Queue":
-        render_job_queue_view(storage)
     else:
-        render_revenue_view(storage)
+        render_job_queue_view(storage)
 
 
 if __name__ == "__main__":
