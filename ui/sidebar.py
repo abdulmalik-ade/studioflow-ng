@@ -3,7 +3,6 @@ import streamlit as st
 
 from config.settings import SETTINGS
 from services.storage_manager import EphemeralSessionStorage
-from services.stripe_service import get_stripe_mode_label
 
 
 def inject_custom_css(css_path: Path) -> None:
@@ -26,14 +25,19 @@ def render_sidebar(storage: EphemeralSessionStorage) -> str:
             options=[
                 "Portrait & Print Studio",
                 "Session Job Queue",
-                "Revenue & Stripe Orders",
             ],
             index=0,
             key="studio_active_view",
         )
 
         st.divider()
-        st.caption(f"💳 {get_stripe_mode_label()}")
+        jobs = storage.list_jobs()
+        col_a, col_b = st.columns(2)
+        col_a.metric("Session Jobs", len(jobs))
+        col_b.metric("Print Standard", f"{SETTINGS.default_dpi} DPI")
+        st.caption("Adjust output DPI (150 / 300 / 600) in Step 1.")
+
+        st.divider()
         st.markdown(
             "<div class='privacy-badge'>"
             "<strong>Privacy Mode: Ephemeral Session</strong><br/>"
@@ -47,8 +51,6 @@ def render_sidebar(storage: EphemeralSessionStorage) -> str:
             storage.clear_current_session()
             st.session_state.pop("active_job_id", None)
             st.session_state.pop("batch_outputs", None)
-            st.session_state.pop("stripe_paid_jobs", None)
-            st.session_state.pop("stripe_pending_sessions", None)
             st.rerun()
 
     return active_view
