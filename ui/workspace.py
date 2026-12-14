@@ -1,7 +1,6 @@
 import hashlib
 import io
 import uuid
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from PIL import Image
 import streamlit as st
@@ -21,66 +20,6 @@ from services.storage_manager import (
     StudioJobRecord,
     make_timestamp_label,
 )
-from services.stripe_service import (
-    create_job_checkout_session,
-    get_stripe_mode_label,
-    verify_checkout_session,
-)
-
-
-REGIONAL_PRICING: Dict[str, Dict[str, Any]] = {
-    "Nigeria (NGN ₦)": {
-        "currency": "ngn",
-        "symbol": "₦",
-        "packages": {
-            "Passport / ID Pack": 1000.0,
-            "Portrait + 4x6 Print Sheet": 1500.0,
-            "Studio Batch Sheet Pack": 2500.0,
-        },
-    },
-    "United States (USD $)": {
-        "currency": "usd",
-        "symbol": "$",
-        "packages": {
-            "Passport / ID Pack": 8.0,
-            "Portrait + 4x6 Print Sheet": 12.0,
-            "Studio Batch Sheet Pack": 18.0,
-        },
-    },
-    "United Kingdom (GBP £)": {
-        "currency": "gbp",
-        "symbol": "£",
-        "packages": {
-            "Passport / ID Pack": 7.0,
-            "Portrait + 4x6 Print Sheet": 10.0,
-            "Studio Batch Sheet Pack": 15.0,
-        },
-    },
-    "Canada (CAD CA$)": {
-        "currency": "cad",
-        "symbol": "CA$",
-        "packages": {
-            "Passport / ID Pack": 12.0,
-            "Portrait + 4x6 Print Sheet": 16.0,
-            "Studio Batch Sheet Pack": 22.0,
-        },
-    },
-    "Europe (EUR €)": {
-        "currency": "eur",
-        "symbol": "€",
-        "packages": {
-            "Passport / ID Pack": 8.0,
-            "Portrait + 4x6 Print Sheet": 12.0,
-            "Studio Batch Sheet Pack": 18.0,
-        },
-    },
-}
-
-
-def _format_money(amount: float, symbol: str) -> str:
-    if symbol == "₦":
-        return f"₦{amount:,.0f}"
-    return f"{symbol}{amount:,.2f}"
 
 
 def _render_header(subtitle: str) -> None:
@@ -96,7 +35,7 @@ def _render_header(subtitle: str) -> None:
 def _render_footer() -> None:
     st.markdown(
         "<div class='studio-footer'>"
-        "<div><strong>Built by Abdulmalik Tajudeen</strong> • StudioFlow NG • Powered by Stripe Checkout</div>"
+        "<div><strong>Built by Abdulmalik Tajudeen</strong> • StudioFlow NG</div>"
         "<div>"
         "<a href='https://abdulmalik-ade.github.io' target='_blank'>Portfolio</a> • "
         "<a href='https://github.com/abdulmalik-ade' target='_blank'>GitHub</a> • "
@@ -124,43 +63,6 @@ def _make_item_key(filename: str, data: bytes) -> str:
     digest = hashlib.sha1(data).hexdigest()[:10]
     safe_name = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in filename)[:24]
     return f"{safe_name}_{digest}"
-
-
-def _init_stripe_state() -> None:
-    if "stripe_paid_jobs" not in st.session_state:
-        st.session_state["stripe_paid_jobs"] = {}
-    if "stripe_pending_sessions" not in st.session_state:
-        st.session_state["stripe_pending_sessions"] = {}
-
-
-def _handle_stripe_return() -> None:
-    """Verify payment if Stripe redirected back to this tab."""
-    _init_stripe_state()
-    status = st.query_params.get("stripe_status")
-    job_key = st.query_params.get("job_key")
-    session_id = st.query_params.get("session_id")
-
-    if status == "success" and job_key and session_id:
-        check = verify_checkout_session(str(session_id))
-        if check.get("paid"):
-            pending = st.session_state["stripe_pending_sessions"].get(job_key, {})
-            currency = str(check.get("currency", pending.get("currency", "NGN"))).upper()
-            symbol = "₦" if currency == "NGN" else ("£" if currency == "GBP" else ("€" if currency == "EUR" else "$"))
-            amount = float(check.get("amount_total", pending.get("amount", 1000.0)))
-            st.session_state["stripe_paid_jobs"][job_key] = {
-                "session_id": str(session_id),
-                "job_title": pending.get("job_title", job_key),
-                "package": pending.get("package", "Passport / ID Pack"),
-                "amount": amount,
-                "currency": currency,
-                "symbol": symbol,
-                "paid_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-            }
-            st.success("Stripe payment verified! Your 300 DPI downloads are now unlocked.")
-            st.query_params.clear()
-    elif status == "cancelled":
-        st.info("Stripe Checkout was cancelled. Complete payment to unlock high-resolution downloads.")
-        st.query_params.clear()
 
 
 def _collect_input_items() -> List[Tuple[str, str, bytes]]:
@@ -252,15 +154,12 @@ def _build_job_record(
 
 def render_studio_workspace(storage: EphemeralSessionStorage) -> None:
     _render_header(
-        "AI Portrait & Print Studio • Automated Print Sheets • Mandatory Stripe Checkout"
+        "AI Portrait, Passport & ID Studio • Automated 300 DPI Print Sheets"
     )
-    _handle_stripe_return()
 
     if "batch_outputs" not in st.session_state:
         st.session_state["batch_outputs"] = {}
     batch_outputs: Dict[str, Dict[str, Any]] = st.session_state["batch_outputs"]
-    paid_jobs: Dict[str, Dict[str, Any]] = st.session_state["stripe_paid_jobs"]
-    pending_sessions: Dict[str, Dict[str, Any]] = st.session_state["stripe_pending_sessions"]
 
     active_job: Optional[StudioJobRecord] = None
     active_job_id = st.session_state.get("active_job_id")
@@ -281,12 +180,7 @@ def render_studio_workspace(storage: EphemeralSessionStorage) -> None:
 
         def _format_item(k: str) -> str:
             fname, _ = key_to_entry[k]
-            tags = []
-            if k in batch_outputs:
-                tags.append("Processed")
-            if k in paid_jobs:
-                tags.append("Paid")
-            suffix = f" [{' • '.join(tags)}]" if tags else ""
+            suffix = " [Processed]" if k in batch_outputs else ""
             return f"{fname}{suffix}"
 
         selected_key = st.selectbox(
@@ -650,164 +544,47 @@ def render_studio_workspace(storage: EphemeralSessionStorage) -> None:
                     st.caption(f"Note: {w}")
 
                 st.divider()
-                st.markdown("#### 💳 Stripe Checkout — Unlock 300 DPI Downloads")
-
                 out_title = current_output.get("title", default_title)
-                job_id_ref = current_output.get("job_id", "")
-                is_paid = (selected_key in paid_jobs) or (f"job_{job_id_ref}" in paid_jobs)
-
-                if not is_paid:
-                    st.info("Payment via Stripe is required before downloading high-resolution 300 DPI files.")
-
-                    r_col, p_col = st.columns(2)
-                    region_label = r_col.selectbox(
-                        "Country / Currency",
-                        options=list(REGIONAL_PRICING.keys()),
-                        index=0,
-                        key=f"region_{selected_key}",
-                    )
-                    region_cfg = REGIONAL_PRICING[region_label]
-                    symbol = region_cfg["symbol"]
-                    currency_code = region_cfg["currency"]
-                    packages = region_cfg["packages"]
-
-                    pkg_name = p_col.selectbox(
-                        "Select Package",
-                        options=list(packages.keys()),
-                        format_func=lambda name: f"{name} ({_format_money(packages[name], symbol)})",
-                        key=f"stripe_pkg_{selected_key}",
-                    )
-                    pkg_price = float(packages[pkg_name])
-
-                    if st.button(
-                        f"Pay {_format_money(pkg_price, symbol)} via Stripe",
-                        type="primary",
-                        use_container_width=True,
-                        key=f"stripe_btn_{selected_key}",
-                    ):
-                        checkout = create_job_checkout_session(
-                            job_key=selected_key,
-                            job_title=out_title,
-                            package_name=pkg_name,
-                            amount=pkg_price,
-                            currency=currency_code,
-                        )
-                        if not checkout.ok:
-                            st.error(checkout.error_message or "Could not create Stripe Checkout session.")
-                        elif checkout.mode == "stripe_test" and checkout.checkout_url:
-                            pending_sessions[selected_key] = {
-                                "session_id": checkout.session_id,
-                                "checkout_url": checkout.checkout_url,
-                                "job_id": job_id_ref,
-                                "job_title": out_title,
-                                "package": pkg_name,
-                                "amount": pkg_price,
-                                "currency": currency_code.upper(),
-                                "symbol": symbol,
-                            }
-                        else:
-                            receipt_data = {
-                                "session_id": checkout.session_id,
-                                "job_title": out_title,
-                                "package": pkg_name,
-                                "amount": pkg_price,
-                                "currency": currency_code.upper(),
-                                "symbol": symbol,
-                                "paid_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-                            }
-                            paid_jobs[selected_key] = receipt_data
-                            if job_id_ref:
-                                paid_jobs[f"job_{job_id_ref}"] = receipt_data
-                            st.rerun()
-
-                    pending = pending_sessions.get(selected_key)
-                    if pending and pending.get("checkout_url"):
-                        st.success("Stripe Checkout session created! Step 1: Complete payment in Stripe. Step 2: Click Verify below.")
-                        c_link, c_verify = st.columns(2)
-                        c_link.link_button(
-                            "1. Open Stripe Checkout ↗",
-                            url=pending["checkout_url"],
-                            type="primary",
-                            use_container_width=True,
-                        )
-                        if c_verify.button(
-                            "2. Verify Payment & Unlock",
-                            use_container_width=True,
-                            key=f"verify_btn_{selected_key}",
-                        ):
-                            check = verify_checkout_session(pending["session_id"])
-                            if check.get("paid"):
-                                receipt_data = {
-                                    "session_id": pending["session_id"],
-                                    "job_title": pending["job_title"],
-                                    "package": pending["package"],
-                                    "amount": pending["amount"],
-                                    "currency": pending["currency"],
-                                    "symbol": pending["symbol"],
-                                    "paid_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-                                }
-                                paid_jobs[selected_key] = receipt_data
-                                if job_id_ref:
-                                    paid_jobs[f"job_{job_id_ref}"] = receipt_data
-                                pending_sessions.pop(selected_key, None)
-                                st.rerun()
-                            else:
-                                st.warning(
-                                    f"Payment status is still '{check.get('status', 'unpaid')}'. "
-                                    "Finish the test card checkout in the Stripe tab, then click Verify again."
-                                )
-
-                    st.caption(f"Status: **Locked (Awaiting Payment)** • Engine: `{get_stripe_mode_label()}`")
-                else:
-                    receipt = paid_jobs.get(selected_key) or paid_jobs.get(f"job_{job_id_ref}", {})
-                    amt_str = _format_money(receipt.get("amount", 0.0), receipt.get("symbol", "₦"))
-                    st.success(
-                        f"✅ Paid via Stripe ({amt_str} • {receipt.get('package', 'Pack')}) "
-                        f"— Ref: `{receipt.get('session_id', '')}`"
-                    )
-
-                    st.markdown("#### Download Unlocked 300 DPI Outputs")
-                    d1, d2, d3, d4 = st.columns(4)
-                    d1.download_button(
-                        "Single Photo (JPEG)",
-                        data=current_output["proc_jpeg"],
-                        file_name=f"{out_title}_photo.jpg",
-                        mime="image/jpeg",
-                        use_container_width=True,
-                        key=f"dl_pj_{selected_key}",
-                    )
-                    d2.download_button(
-                        "Single Photo (PNG)",
-                        data=current_output["proc_png"],
-                        file_name=f"{out_title}_photo.png",
-                        mime="image/png",
-                        use_container_width=True,
-                        key=f"dl_pp_{selected_key}",
-                    )
-                    d3.download_button(
-                        "Print Sheet (JPEG)",
-                        data=current_output["sheet_jpeg"],
-                        file_name=f"{out_title}_sheet.jpg",
-                        mime="image/jpeg",
-                        use_container_width=True,
-                        key=f"dl_sj_{selected_key}",
-                    )
-                    d4.download_button(
-                        "Print Sheet (PDF)",
-                        data=current_output["sheet_pdf"],
-                        file_name=f"{out_title}_sheet.pdf",
-                        mime="application/pdf",
-                        use_container_width=True,
-                        key=f"dl_sp_{selected_key}",
-                    )
+                st.markdown("#### Download 300 DPI Outputs")
+                d1, d2, d3, d4 = st.columns(4)
+                d1.download_button(
+                    "Single Photo (JPEG)",
+                    data=current_output["proc_jpeg"],
+                    file_name=f"{out_title}_photo.jpg",
+                    mime="image/jpeg",
+                    use_container_width=True,
+                    key=f"dl_pj_{selected_key}",
+                )
+                d2.download_button(
+                    "Single Photo (PNG)",
+                    data=current_output["proc_png"],
+                    file_name=f"{out_title}_photo.png",
+                    mime="image/png",
+                    use_container_width=True,
+                    key=f"dl_pp_{selected_key}",
+                )
+                d3.download_button(
+                    "Print Sheet (JPEG)",
+                    data=current_output["sheet_jpeg"],
+                    file_name=f"{out_title}_sheet.jpg",
+                    mime="image/jpeg",
+                    use_container_width=True,
+                    key=f"dl_sj_{selected_key}",
+                )
+                d4.download_button(
+                    "Print Sheet (PDF)",
+                    data=current_output["sheet_pdf"],
+                    file_name=f"{out_title}_sheet.pdf",
+                    mime="application/pdf",
+                    use_container_width=True,
+                    key=f"dl_sp_{selected_key}",
+                )
 
     _render_footer()
 
 
 def render_job_queue_view(storage: EphemeralSessionStorage) -> None:
-    _render_header("Session Job Queue • Manage Processed Portraits & Verified Exports")
-    _init_stripe_state()
-    paid_jobs: Dict[str, Dict[str, Any]] = st.session_state["stripe_paid_jobs"]
+    _render_header("Session Job Queue • Reopen, Rename, Export & Clear Active Session Jobs")
 
     jobs = storage.list_jobs()
     if not jobs:
@@ -816,15 +593,13 @@ def render_job_queue_view(storage: EphemeralSessionStorage) -> None:
         return
 
     for job in jobs:
-        is_job_paid = f"job_{job.job_id}" in paid_jobs
         with st.container(border=True):
             col_img, col_meta, col_actions = st.columns([1.0, 2.2, 1.5])
             with col_img:
                 if job.processed_jpeg:
                     st.image(Image.open(io.BytesIO(job.processed_jpeg)), use_container_width=True)
             with col_meta:
-                badge = "✅ Paid" if is_job_paid else "🔒 Unpaid"
-                st.markdown(f"**{job.title}** &nbsp; `{badge}`")
+                st.markdown(f"**{job.title}**")
                 st.caption(
                     f"Source: `{job.source_filename}` • {job.width}×{job.height} {job.unit} @ {job.dpi} DPI • {job.created_at}"
                 )
@@ -843,7 +618,7 @@ def render_job_queue_view(storage: EphemeralSessionStorage) -> None:
                     st.session_state["active_job_id"] = job.job_id
                     st.session_state["_pending_nav_view"] = "Portrait & Print Studio"
                     st.rerun()
-                if is_job_paid and job.sheet_pdf:
+                if job.sheet_pdf:
                     st.download_button(
                         "Download Sheet PDF",
                         data=job.sheet_pdf,
@@ -852,8 +627,6 @@ def render_job_queue_view(storage: EphemeralSessionStorage) -> None:
                         key=f"dl_pdf_{job.job_id}",
                         use_container_width=True,
                     )
-                else:
-                    st.caption("Complete Stripe payment in Studio to unlock PDF.")
                 if st.button("Remove Job", key=f"del_{job.job_id}", use_container_width=True):
                     storage.delete_job(job.job_id)
                     if st.session_state.get("active_job_id") == job.job_id:
@@ -861,74 +634,3 @@ def render_job_queue_view(storage: EphemeralSessionStorage) -> None:
                     st.rerun()
 
     _render_footer()
-
-
-def render_revenue_view(storage: EphemeralSessionStorage) -> None:
-    _render_header("Revenue & Stripe Orders • Live Studio Earnings & Verified Transactions")
-    _init_stripe_state()
-
-    unique_orders: Dict[str, Dict[str, Any]] = {}
-    for entry in st.session_state["stripe_paid_jobs"].values():
-        sid = entry.get("session_id")
-        if sid and sid not in unique_orders:
-            unique_orders[sid] = entry
-
-    orders = list(unique_orders.values())
-    total_jobs = len(storage.list_jobs())
-    paid_count = len(orders)
-    conversion = (paid_count / total_jobs * 100.0) if total_jobs > 0 else 0.0
-
-    totals_by_curr: Dict[str, Tuple[str, float]] = {}
-    for order in orders:
-        curr = order.get("currency", "NGN")
-        sym = order.get("symbol", "₦")
-        amt = float(order.get("amount", 0.0))
-        prev_sym, prev_amt = totals_by_curr.get(curr, (sym, 0.0))
-        totals_by_curr[curr] = (prev_sym, prev_amt + amt)
-
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Paid Orders", paid_count)
-    c2.metric("Session Jobs", total_jobs)
-    c3.metric("Checkout Conversion", f"{conversion:.0f}%")
-    if totals_by_curr:
-        primary_curr = next(iter(totals_by_curr))
-        p_sym, p_amt = totals_by_curr[primary_curr]
-        c4.metric(f"Revenue ({primary_curr})", _format_money(p_amt, p_sym))
-    else:
-        c4.metric("Revenue (NGN)", "₦0")
-
-    if len(totals_by_curr) > 1:
-        st.markdown("#### Revenue Breakdown by Currency")
-        cols = st.columns(len(totals_by_curr))
-        for idx, (curr, (sym, amt)) in enumerate(totals_by_curr.items()):
-            cols[idx].metric(f"Total {curr}", _format_money(amt, sym))
-
-    st.divider()
-    st.markdown("#### Verified Stripe Transaction Ledger")
-    if not orders:
-        st.info("No completed Stripe orders yet. Process a portrait in **Portrait & Print Studio** and complete Stripe Checkout to see live revenue here.")
-    else:
-        header = "| Timestamp | Job Title | Package | Amount | Currency | Stripe Session ID | Status |\n"
-        sep = "| --- | --- | --- | --- | --- | --- | --- |\n"
-        body_lines = []
-        for o in orders:
-            amt = _format_money(float(o.get("amount", 0.0)), o.get("symbol", "₦"))
-            sid = str(o.get("session_id", ""))
-            short_sid = f"`{sid[:24]}...`" if len(sid) > 24 else f"`{sid}`"
-            body_lines.append(
-                f"| {o.get('paid_at', '')} "
-                f"| {o.get('job_title', '')} "
-                f"| {o.get('package', '')} "
-                f"| **{amt}** "
-                f"| {o.get('currency', 'NGN')} "
-                f"| {short_sid} "
-                f"| ✅ Paid |"
-            )
-        st.markdown(header + sep + "\n".join(body_lines))
-
-    st.divider()
-    st.caption(f"Payment Infrastructure: **{get_stripe_mode_label()}**")
-    st.link_button("Open Stripe Dashboard ↗", url="https://dashboard.stripe.com/test/payments")
-
-    _render_footer()
-
